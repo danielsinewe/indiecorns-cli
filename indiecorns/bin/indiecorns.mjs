@@ -4972,6 +4972,7 @@ const runPeerlistSupport = async (flags, args = []) => {
     printJson(result.ok ? {
       ...result,
       instruction: "Review each project independently. Choose whether to react, comment, or rate it. Record only actions you actually completed. Rating requires your own explicit score from 1 to 5; no rating command is preselected.",
+      ...(result.makers?.length ? { readerInstruction: "For additional work, check each maker’s projects and posts pages through your permitted browser. Confirm each direct work URL belongs to that maker and skip actions you already recorded. Maker pages are navigation links, with no action or recording templates." } : {}),
       items: result.items.map(item => ({ ...item, recordTemplates: peerlistRecordTemplates(item, new URL(appUrl).origin) })),
     } : result)
   } else if (!result.ok) {
@@ -4988,6 +4989,11 @@ const runPeerlistSupport = async (flags, args = []) => {
         console.log(`\n${item.title} · @${item.username}`)
         console.log(item.url)
         console.log(`Choices: ${item.actions.map(action => action === "rate" ? "rate (choose 1–5)" : action).join(", ")}`)
+      }
+      if (result.makers?.length) {
+        console.log("\nBrowse Gold makers’ work")
+        for (const maker of result.makers) console.log(`@${maker.username} · Projects ${maker.projectsUrl} · Posts ${maker.postsUrl}`)
+        console.log("Check these pages in your permitted browser for additional work. Confirm authorship of direct links and skip actions already recorded.")
       }
       console.log("\nReview each product independently. Use --json for record templates after completing your chosen actions.")
     }

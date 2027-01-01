@@ -1,6 +1,7 @@
 import { boundedText } from './discovery.mjs'
 
 const production = 'https://app.indiecorns.com'
+const reservedHandles = new Set(['posts', 'jobs', 'companies', 'company', 'articles', 'blog', 'about', 'privacy', 'terms', 'messages', 'collections', 'signup', 'scroll', 'search', 'explore', 'home', 'settings', 'notifications', 'login', 'logout', 'project', 'projects', 'launchpad'])
 const allowedActions = { project: ['upvote', 'comment', 'rate'], post: ['like', 'comment'] }
 const cleanText = (value, limit) => typeof value === 'string' && value.length > 0 && value.length <= limit && !/[\u0000-\u001f\u007f-\u009f]/.test(value)
 const failure = (error, message, httpStatus) => ({ ok: false, readOnly: true, error, message, ...(httpStatus ? { httpStatus } : {}) })
@@ -23,6 +24,21 @@ export function validatePeerlistQueue(value) {
   const tier = points >= 100 ? 'gold' : points >= 50 ? 'silver' : 'bronze'
   if (viewer.points !== points || viewer.tier !== tier ||
     (value.status === 'membership_required' ? viewer.slack || value.items.length : !viewer.slack)) invalid()
+  let makers
+  if (Object.hasOwn(value, 'makers')) {
+    if (!Array.isArray(value.makers) || value.makers.length > 200 ||
+      (value.status === 'membership_required' && value.makers.length)) invalid()
+    const handles = new Set()
+    makers = value.makers.map(maker => {
+      if (!maker || typeof maker.username !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(maker.username) ||
+        reservedHandles.has(maker.username) || handles.has(maker.username)) invalid()
+      const projectsUrl = `https://peerlist.io/${maker.username}`
+      const postsUrl = `${projectsUrl}/posts`
+      if (maker.projectsUrl !== projectsUrl || maker.postsUrl !== postsUrl) invalid()
+      handles.add(maker.username)
+      return { username: maker.username, projectsUrl, postsUrl }
+    }).sort((a, b) => a.username.localeCompare(b.username))
+  }
   const seen = new Set()
   const items = value.items.map(item => {
     if (!item || !Object.hasOwn(allowedActions, item.type) || !cleanText(item.title, 240) ||
@@ -38,7 +54,7 @@ export function validatePeerlistQueue(value) {
     seen.add(item.url)
     return { type: item.type, title: item.title, username: item.username, url: item.url, actions: [...item.actions] }
   })
-  return { version: 1, platform: 'peerlist', tier: 'gold', status: value.status, viewer: { points, tier, cli: viewer.cli, slack: viewer.slack }, items }
+  return { version: 1, platform: 'peerlist', tier: 'gold', status: value.status, viewer: { points, tier, cli: viewer.cli, slack: viewer.slack }, items, ...(makers ? { makers } : {}) }
 }
 
 export async function readPeerlistSupport({ appUrl = production, sessionAppUrl, headers, request = fetch }) {

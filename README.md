@@ -100,7 +100,12 @@ The queue includes verified members’ known Peerlist projects and attributed
 posts. It excludes your own work and actions already recorded for your account.
 If a source is incomplete, the output reports partial coverage. It does not
 claim to contain every Peerlist post. A successful empty queue applies only to
-the available sources.
+the available sources. When the app provides `makers`, the CLI also shows verified
+Gold makers’ project profiles and posts tabs, including makers with no known
+queue items. Browse those pages in your permitted browser to find additional
+work, confirm the author of each direct link and skip actions already recorded.
+These navigation links carry no action or recording templates. Older app
+responses without `makers` continue to work.
 
 Read each project and choose whether to react, comment, or rate it. The command
 prints links and available choices. JSON and agent output include recording

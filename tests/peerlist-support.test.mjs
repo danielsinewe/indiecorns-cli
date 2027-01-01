@@ -40,6 +40,36 @@ test('Gold queue validation preserves only its public fields and discretionary a
   assert.equal(rating.ratingRequired, true)
 })
 
+test('maker navigation accepts old queues and strips fields while rejecting forged or ineligible makers', () => {
+  const maker = username => ({ username, projectsUrl: `https://peerlist.io/${username}`, postsUrl: `https://peerlist.io/${username}/posts` })
+  assert.equal('makers' in validatePeerlistQueue(queue()), false)
+  const value = { ...queue(), items: [], makers: [{ ...maker('zed'), private: 'PRIVATE', actions: ['upvote'] }, maker('alpha')] }
+  assert.deepEqual(validatePeerlistQueue(value).makers, [maker('alpha'), maker('zed')])
+  assert.deepEqual(validatePeerlistQueue({ ...queue(), makers: [] }).makers, [])
+  const corruptions = [
+    value => { value.makers = null },
+    value => { value.makers = Array.from({ length: 201 }, (_, i) => maker(`maker${i}`)) },
+    value => { value.makers.push(maker('maker')) },
+    value => { value.makers[0].username = 'Maker' },
+    value => { value.makers[0] = maker('x'.repeat(65)) },
+    value => { value.makers[0].projectsUrl += '/' },
+    value => { value.makers[0].postsUrl += '?token=PRIVATE' },
+    value => { value.makers[0].projectsUrl = 'https://peerlist.io.evil.test/maker' },
+    value => { value.makers[0].postsUrl = 'https://private@peerlist.io/maker/posts' },
+    value => { value.makers[0].postsUrl = 'https://peerlist.io/other/posts' },
+    value => { value.makers[0].projectsUrl = 'https://peerlist.io/%6daker' },
+    value => { value.status = 'membership_required'; value.viewer = { points: 50, tier: 'silver', cli: true, slack: false }; value.items = [] },
+  ]
+  for (const corrupt of corruptions) {
+    const value = { ...queue(), makers: [maker('maker')] }
+    corrupt(value)
+    assert.throws(() => validatePeerlistQueue(value))
+  }
+  for (const handle of ['posts', 'jobs', 'companies', 'company', 'articles', 'blog', 'about', 'privacy', 'terms', 'messages', 'collections', 'signup', 'scroll', 'search', 'explore', 'home', 'settings', 'notifications', 'login', 'logout', 'project', 'projects', 'launchpad']) {
+    assert.throws(() => validatePeerlistQueue({ ...queue(), makers: [maker(handle)] }))
+  }
+})
+
 test('invalid eligibility, unknown actions, forged URLs and repeated targets fail closed', () => {
   const corruptions = [
     value => { value.tier = 'silver' },
@@ -158,6 +188,21 @@ test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and fai
   assert.equal(plain.code, 0, plain.stderr)
   assert.match(plain.stdout, /Peerlist · Gold members · 1 available/)
   assert.match(plain.stdout, /rate \(choose 1–5\)/)
+  data = { ...queue(), items: [], makers: [{ username: 'maker', projectsUrl: 'https://peerlist.io/maker', postsUrl: 'https://peerlist.io/maker/posts', private: 'PRIVATE' }] }
+  for (const format of ['--json', '--agent']) {
+    const makerResult = await runCli(home, [...args, format])
+    assert.equal(makerResult.code, 0, makerResult.stderr)
+    const parsed = JSON.parse(makerResult.stdout)
+    assert.equal(parsed.makers.length, 1)
+    assert.deepEqual(Object.keys(parsed.makers[0]).sort(), ['postsUrl', 'projectsUrl', 'username'])
+    assert.deepEqual(parsed.items, [])
+    assert.match(parsed.readerInstruction, /Confirm each direct work URL belongs to that maker/)
+    assert.doesNotMatch(makerResult.stdout, /PRIVATE/)
+  }
+  const makerPlain = await runCli(home, args)
+  assert.equal(makerPlain.code, 0)
+  assert.match(makerPlain.stdout, /Projects https:\/\/peerlist.io\/maker · Posts https:\/\/peerlist.io\/maker\/posts/)
+  assert.match(makerPlain.stdout, /skip actions already recorded/)
   const before = requests.length
   for (const invalid of [['peerlist', '--tier', 'silver'], ['peerlist', '--tier'], ['producthunt'], ['peerlist', 'execute']]) {
     const result = await runCli(home, [...invalid, '--json', '--app-url', appUrl])

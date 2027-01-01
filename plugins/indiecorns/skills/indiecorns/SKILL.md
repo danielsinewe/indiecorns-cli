@@ -22,6 +22,11 @@ Slack connection, while `partial` means the listed targets have incomplete
 source coverage. An error yields no targets. Keep the requested Gold scope if
 membership or the service is unavailable.
 
+When `makers` is present, inspect its projects and posts pages through the user’s
+permitted browser for additional work. Confirm authorship of direct links and
+skip previously recorded actions. Maker entries are navigation links and carry
+no action or recording templates. Older v1 queues may omit this field.
+
 Each item offers optional choices. Review it before deciding whether to react,
 comment, or rate it. `recordTemplates` describe how to record actions actually
 completed in the member’s permitted signed-in browser. Rating entries require a
