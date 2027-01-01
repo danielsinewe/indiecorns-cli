@@ -33,7 +33,7 @@ export function validatePeerlistQueue(value) {
     const url = new URL(item.url)
     if (url.origin !== 'https://peerlist.io' || url.username || url.password || url.search || url.hash || url.href !== item.url ||
       (item.type === 'project'
-        ? !new RegExp(`^/${item.username}/project/[a-z0-9][a-z0-9_-]{0,119}$`).test(url.pathname)
+        ? !new RegExp(`^/${item.username}/project/[A-Za-z0-9][A-Za-z0-9_-]{0,119}$`).test(url.pathname)
         : !/^\/scroll\/post\/[A-Za-z0-9_-]{1,160}$/.test(url.pathname)) || seen.has(item.url)) invalid()
     seen.add(item.url)
     return { type: item.type, title: item.title, username: item.username, url: item.url, actions: [...item.actions] }

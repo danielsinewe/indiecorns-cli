@@ -30,6 +30,8 @@ test('Gold queue validation preserves only its public fields and discretionary a
   assert.deepEqual(validatePeerlistQueue(data), queue())
   const post = { type: 'post', title: 'A member update', username: 'maker', url: 'https://peerlist.io/scroll/post/ACT123', actions: ['like', 'comment'] }
   assert.deepEqual(validatePeerlistQueue({ ...data, status: 'partial', items: [post] }).items, [post])
+  const mixedCaseProject = { ...item(), url: 'https://peerlist.io/maker/project/MyTool-v2' }
+  assert.deepEqual(validatePeerlistQueue({ ...data, items: [mixedCaseProject] }).items, [mixedCaseProject])
   const templates = peerlistRecordTemplates(item())
   assert.match(templates[0].commandTemplate, /record peerlist --type upvote --target maker --target-type project --target-url https:\/\/peerlist.io\/maker\/project\/useful-product/)
   const rating = templates.find(entry => entry.action === 'rate')
@@ -48,6 +50,7 @@ test('invalid eligibility, unknown actions, forged URLs and repeated targets fai
     value => { value.status = 'membership_required' },
     value => { value.items.push(item()) },
     value => { value.items[0].username = 'someone-else' },
+    value => { value.items[0].url = 'https://peerlist.io/Maker/project/MyTool-v2' },
     value => { value.items[0].actions = ['follow'] },
     value => { value.items[0].actions = ['upvote', 'upvote'] },
     value => { value.items[0].actions = [] },
@@ -125,6 +128,7 @@ test('HTTP, oversized, malformed and transport failures yield zero targets', asy
 test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and failure output scoped', async t => {
   const home = await mkdtemp(join(tmpdir(), 'indiecorns-gold-cli-'))
   let data = queue(), status = 200
+  data.items[0].url = 'https://peerlist.io/maker/project/MyTool-v2'
   const requests = []
   const server = createServer((request, response) => {
     requests.push({ method: request.method, url: request.url, session: request.headers['x-indiecorns-cli-session'] })
@@ -146,6 +150,7 @@ test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and fai
     assert.equal(parsed.tier, 'gold')
     assert.equal(parsed.readOnly, true)
     assert.equal(parsed.items.length, 1)
+    assert.equal(parsed.items[0].url, data.items[0].url)
     assert.deepEqual(parsed.items[0].recordTemplates[2], { action: 'rate', ratingRequired: true, allowedRatings: [1, 2, 3, 4, 5] })
     assert.doesNotMatch(result.stdout, /SECRET_FIXTURE|SESSION_FIXTURE|community-open/)
   }
