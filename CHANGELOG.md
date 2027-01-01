@@ -1,3 +1,12 @@
+# Unreleased
+
+- Show aggregate Peerlist profile coverage in terminal, JSON and agent output, separately from incomplete source histories.
+
+- Show verified Gold makers’ projects and posts pages alongside known queue items, including when no individual targets are available.
+
+- Add `indiecorns support peerlist` for a read-only queue of verified Gold members’ Peerlist posts and projects, with compact terminal output and `--json` / `--agent` results.
+- Keep Gold selection and membership points explicit, report incomplete sources, and provide optional action-recording templates with a required reviewer-chosen rating.
+
 # 0.5.2
 
 - Wait for rendered X and LinkedIn timelines before classifying source availability. Keep the wait bounded and preserve login requirements, author matching and temporary-tab cleanup.

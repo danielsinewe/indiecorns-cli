@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readPeerlistSupport, peerlistRecordTemplates } from "../lib/peerlist-support.mjs"
 import {nativeScheduleHandoff,recordNativeRun} from "../lib/native-post-schedule.mjs"
 import {discoveryStatus,discoveryStatusText} from "../lib/post-discovery-status.mjs"
 import {stagePostReport,flushPostReports} from "../lib/post-outbox.mjs"
@@ -126,6 +127,7 @@ Commands:
   assist <request>               Ask the setup or support assistant for exact next commands
   support-assist <request>       Ask the agent to plan member support targets
   collective                     Show the CLI-first collective command center
+  support peerlist               Review Peerlist posts and projects from Gold members
   init                           Alias for wizard
   login                          Reconnect this CLI to your Indiecorns account
   signup                         Create an Indiecorns account in your browser
@@ -194,6 +196,7 @@ Options:
   --ndjson                       Stream wizard lifecycle events as NDJSON
   --app-url <url>                Override Indiecorns app URL
   --no-open                      Print auth URL without opening a browser
+  --tier gold                    Gold members only for support peerlist
   --platform <name>              Platform filter: peerlist, x, linkedin, producthunt, all
   --limit <number>               Max member profiles to include
   --timeout <seconds>            Login wait timeout, default 180
@@ -4955,6 +4958,51 @@ const runCommunitySupportAssistant = async (flags, promptParts) => {
   return 0
 }
 
+const runPeerlistSupport = async (flags, args = []) => {
+  if (args.length > 1 || args[0] !== "peerlist" || (flags.tier !== undefined && flags.tier !== "gold") ||
+    (flags.platform !== undefined && flags.platform !== "peerlist")) {
+    const error = { ok: false, readOnly: true, error: "unsupported_queue", message: "Use indiecorns support peerlist --tier gold." }
+    if (flags.json || flags.agent) printJson(error)
+    else console.error(error.message)
+    return 1
+  }
+  const appUrl = getAppUrl(flags)
+  const result = await readPeerlistSupport({ appUrl, sessionAppUrl: readConfig().browserSession?.appUrl, headers: getCliAuthHeaders() })
+  if (flags.json || flags.agent) {
+    printJson(result.ok ? {
+      ...result,
+      instruction: "Review each project independently. Choose whether to react, comment, or rate it. Record only actions you actually completed. Rating requires your own explicit score from 1 to 5; no rating command is preselected.",
+      ...(result.makers?.length ? { readerInstruction: "The queue includes automatically discovered work and follows every available page. Maker pages are also available through your permitted browser. Confirm each direct work URL belongs to that maker and skip actions you already recorded. Maker pages are navigation links, with no action or recording templates." } : {}),
+      items: result.items.map(item => ({ ...item, recordTemplates: peerlistRecordTemplates(item, new URL(appUrl).origin) })),
+    } : result)
+  } else if (!result.ok) {
+    console.error(result.message)
+  } else {
+    console.log(`Peerlist · Gold members · ${result.items.length} available`)
+    console.log(`Your membership: ${result.viewer.tier} · ${result.viewer.points} points`)
+    if (result.status === "membership_required") {
+      console.log("Join the Slack community and verify your membership at https://app.indiecorns.com/join.")
+    } else {
+      if (result.coverage && result.coverage.mappedMembers < result.coverage.members)
+        console.log(`Peerlist profiles found for ${result.coverage.mappedMembers} of ${result.coverage.members} Gold members.`)
+      if (result.status === "partial") console.log("Source coverage is partial. This queue includes the targets currently verified.")
+      if (!result.items.length) console.log("No eligible Peerlist posts or projects in the available sources.")
+      for (const item of result.items) {
+        console.log(`\n${item.title} · @${item.username}`)
+        console.log(item.url)
+        console.log(`Choices: ${item.actions.map(action => action === "rate" ? "rate (choose 1–5)" : action).join(", ")}`)
+      }
+      if (result.makers?.length) {
+        console.log("\nBrowse Gold makers’ work")
+        for (const maker of result.makers) console.log(`@${maker.username} · Projects ${maker.projectsUrl} · Posts ${maker.postsUrl}`)
+        console.log("Check these pages in your permitted browser for additional work. Confirm authorship of direct links and skip actions already recorded.")
+      }
+      console.log("\nReview each product independently. Use --json for record templates after completing your chosen actions.")
+    }
+  }
+  return result.ok && result.status !== "membership_required" ? 0 : 1
+}
+
 const runCommunityQueue = async (flags, args = [], options = {}) => {
   const shouldOpenTargets = Boolean(options.openTargets)
   const limit = Number.parseInt(flags.limit ?? "", 10)
@@ -7021,6 +7069,8 @@ const main = async () => {
         return runCommunitySupportAssistant(flags, args)
       }
       return runSetupAssistant(flags, args)
+    case "support":
+      return runPeerlistSupport(flags, args)
     case "support-assist":
     case "support-assistant":
     case "community-assist":
