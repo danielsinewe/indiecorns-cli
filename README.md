@@ -96,16 +96,19 @@ Slack community membership. The initial membership points are 50 for completed
 CLI authorization and 100 for verified Slack membership. Bronze covers 0–49,
 Silver 50–99, and Gold 100 or more. These points are separate from rewards.
 
-The queue includes verified members’ known Peerlist projects and attributed
-posts. It excludes your own work and actions already recorded for your account.
-If a source is incomplete, the output reports partial coverage. It does not
-claim to contain every Peerlist post. A successful empty queue applies only to
-the available sources. When the app provides `makers`, the CLI also shows verified
-Gold makers’ project profiles and posts tabs, including makers with no known
-queue items. Browse those pages in your permitted browser to find additional
-work, confirm the author of each direct link and skip actions already recorded.
-These navigation links carry no action or recording templates. Older app
-responses without `makers` continue to work.
+The queue includes automatically discovered Peerlist projects and attributed
+posts from verified Gold members. It excludes your own work and actions already
+recorded for your account. The CLI follows the queue's continuation pages and
+removes repeated links. Each read is limited to 100 pages, 20,000 distinct items,
+8 MiB of responses and 60 seconds. A failed page returns an error so an incomplete
+read cannot appear complete.
+
+If a source is incomplete, the output reports partial coverage. A successful
+empty queue applies to the sources currently available. When the app provides
+`makers`, the CLI also shows verified Gold makers’ project profiles and posts
+tabs. These pages are available for browsing in your permitted browser. Confirm
+the author of each direct link and skip actions already recorded. Older app
+responses without discovery counts or continuation fields continue to work.
 
 Read each project and choose whether to react, comment, or rate it. The command
 prints links and available choices. JSON and agent output include recording

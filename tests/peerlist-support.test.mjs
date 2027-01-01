@@ -155,6 +155,82 @@ test('HTTP, oversized, malformed and transport failures yield zero targets', asy
   }
 })
 
+test('continuation metadata is validated and private fields are stripped', () => {
+  const data = { ...queue(), counts: { all: 2, project: 1, post: 1, private: 'PRIVATE' }, nextCursor: 'opaque_cursor' }
+  assert.deepEqual(validatePeerlistQueue(data).counts, { all: 2, project: 1, post: 1 })
+  assert.equal(validatePeerlistQueue(data).nextCursor, 'opaque_cursor')
+  assert.equal(validatePeerlistQueue({ ...data, nextCursor: null }).nextCursor, null)
+  for (const update of [
+    { counts: { all: 2, project: 1, post: 0 } },
+    { counts: { all: -1, project: 0, post: -1 } },
+    { counts: { all: 1, project: 0, post: 1 } },
+    { counts: { all: 1.5, project: 1.5, post: 0 } },
+    { counts: null },
+    { nextCursor: 'https://other.example/PRIVATE' },
+    { nextCursor: 'x'.repeat(1601) },
+    { nextCursor: '' },
+    { nextCursor: 1 },
+    { items: [] },
+  ]) assert.throws(() => validatePeerlistQueue({ ...data, ...update }))
+})
+
+const indexedItem = index => ({ ...item(), url: `https://peerlist.io/maker/project/product-${index}`, title: `Product ${index}` })
+
+test('all continuation pages are read from the saved origin and overlap is deduplicated', async () => {
+  const counts = { all: 401, project: 401, post: 0 }
+  const all = Array.from({ length: 401 }, (_, index) => indexedItem(index))
+  const pages = [
+    { ...queue(), counts, items: all.slice(0, 200), nextCursor: 'page_2' },
+    { ...queue(), counts, items: all.slice(199, 399), nextCursor: 'page_3', status: 'partial' },
+    { ...queue(), counts, items: all.slice(399), nextCursor: null },
+  ]
+  const urls = [], signals = []
+  const result = await readPeerlistSupport({ headers, request: async (url, options) => {
+    urls.push(url.href); signals.push(options.signal)
+    assert.deepEqual(options.headers, headers); assert.equal(options.redirect, 'error')
+    return Response.json(pages.shift())
+  } })
+  assert.equal(result.ok, true); assert.equal(result.status, 'partial')
+  assert.deepEqual(result.items, all); assert.deepEqual(result.counts, counts); assert.equal(result.nextCursor, null)
+  assert.deepEqual(urls, [
+    'https://app.indiecorns.com/api/community/peerlist?tier=gold',
+    'https://app.indiecorns.com/api/community/peerlist?tier=gold&cursor=page_2',
+    'https://app.indiecorns.com/api/community/peerlist?tier=gold&cursor=page_3',
+  ])
+  assert.ok(signals.every(signal => signal === signals[0]))
+})
+
+test('a later invalid, expired or changed page discards all accumulated targets', async () => {
+  const counts = { all: 2, project: 2, post: 0 }
+  const first = { ...queue(), counts, items: [indexedItem(0)], nextCursor: 'page_2' }
+  const final = { ...queue(), counts, items: [indexedItem(1)], nextCursor: null }
+  for (const later of [
+    () => new Response('private failure', { status: 401 }),
+    () => new Response('private failure', { status: 503 }),
+    () => Response.json({ ...final, viewer: { cli: false, slack: true, points: 100, tier: 'gold' } }),
+    () => Response.json({ ...final, status: 'membership_required', viewer: { cli: true, slack: false, points: 50, tier: 'silver' }, items: [], counts: { all: 0, project: 0, post: 0 } }),
+    () => Response.json({ ...final, counts: { all: 3, project: 3, post: 0 } }),
+    () => Response.json({ ...final, items: [{ ...indexedItem(0), title: 'Conflicting project' }] }),
+    () => Response.json({ ...final, nextCursor: 'page_2' }),
+    () => Response.json({ ...final, items: [indexedItem(0)], nextCursor: 'page_3' }),
+    () => new Response('invalid'),
+  ]) {
+    let calls = 0
+    const result = await readPeerlistSupport({ headers, request: async () => ++calls === 1 ? Response.json(first) : later() })
+    assert.equal(result.ok, false); assert.equal('items' in result, false); assert.equal(calls, 2)
+    assert.doesNotMatch(JSON.stringify(result), /PRIVATE|SECRET_FIXTURE|SESSION_FIXTURE|private failure/)
+  }
+})
+
+test('continuation stops at the page budget with an explicit capacity error', async () => {
+  let calls = 0
+  const result = await readPeerlistSupport({ headers, request: async () => {
+    calls++
+    return Response.json({ ...queue(), items: [indexedItem(calls)], nextCursor: `page_${calls}` })
+  } })
+  assert.equal(calls, 100); assert.equal(result.error, 'queue_capacity'); assert.equal('items' in result, false)
+})
+
 test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and failure output scoped', async t => {
   const home = await mkdtemp(join(tmpdir(), 'indiecorns-gold-cli-'))
   let data = queue(), status = 200
@@ -165,7 +241,7 @@ test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and fai
     assert.equal(request.headers['x-indiecorns-cli-secret'], headers['x-indiecorns-cli-secret'])
     assert.equal(request.headers.authorization, undefined)
     response.writeHead(status, { 'content-type': 'application/json' })
-    response.end(JSON.stringify(data))
+    response.end(JSON.stringify(Array.isArray(data) ? data[new URL(request.url, 'http://localhost').searchParams.has('cursor') ? 1 : 0] : data))
   })
   await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen))
   t.after(async () => { await new Promise(resolveClose => server.close(resolveClose)); await rm(home, { recursive: true, force: true }) })
@@ -203,6 +279,21 @@ test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and fai
   assert.equal(makerPlain.code, 0)
   assert.match(makerPlain.stdout, /Projects https:\/\/peerlist.io\/maker · Posts https:\/\/peerlist.io\/maker\/posts/)
   assert.match(makerPlain.stdout, /skip actions already recorded/)
+  const largeItems = Array.from({ length: 201 }, (_, index) => indexedItem(index))
+  const largeCounts = { all: 201, project: 201, post: 0 }
+  data = [
+    { ...queue(), items: largeItems.slice(0, 200), counts: largeCounts, nextCursor: 'page_2' },
+    { ...queue(), items: largeItems.slice(200), counts: largeCounts, nextCursor: null },
+  ]
+  const paged = await runCli(home, [...args, '--agent'])
+  assert.equal(paged.code, 0, paged.stderr)
+  const pagedOutput = JSON.parse(paged.stdout)
+  assert.equal(pagedOutput.items.length, 201)
+  assert.deepEqual(pagedOutput.counts, largeCounts)
+  assert.equal(pagedOutput.nextCursor, null)
+  assert.deepEqual(requests.slice(-2).map(request => request.url), [
+    '/api/community/peerlist?tier=gold', '/api/community/peerlist?tier=gold&cursor=page_2',
+  ])
   const before = requests.length
   for (const invalid of [['peerlist', '--tier', 'silver'], ['peerlist', '--tier'], ['producthunt'], ['peerlist', 'execute']]) {
     const result = await runCli(home, [...invalid, '--json', '--app-url', appUrl])
@@ -227,5 +318,5 @@ test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and fai
   const unavailable = await runCli(home, [...args, '--json'])
   assert.equal(unavailable.code, 1)
   assert.equal(JSON.parse(unavailable.stdout).error, 'queue_unavailable')
-  assert.ok(requests.every(request => request.method === 'GET' && request.url === '/api/community/peerlist?tier=gold'))
+  assert.ok(requests.every(request => request.method === 'GET' && /^\/api\/community\/peerlist\?tier=gold(?:&cursor=page_2)?$/.test(request.url)))
 })

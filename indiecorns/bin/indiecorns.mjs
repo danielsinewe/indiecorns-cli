@@ -4972,7 +4972,7 @@ const runPeerlistSupport = async (flags, args = []) => {
     printJson(result.ok ? {
       ...result,
       instruction: "Review each project independently. Choose whether to react, comment, or rate it. Record only actions you actually completed. Rating requires your own explicit score from 1 to 5; no rating command is preselected.",
-      ...(result.makers?.length ? { readerInstruction: "For additional work, check each maker’s projects and posts pages through your permitted browser. Confirm each direct work URL belongs to that maker and skip actions you already recorded. Maker pages are navigation links, with no action or recording templates." } : {}),
+      ...(result.makers?.length ? { readerInstruction: "The queue includes automatically discovered work and follows every available page. Maker pages are also available through your permitted browser. Confirm each direct work URL belongs to that maker and skip actions you already recorded. Maker pages are navigation links, with no action or recording templates." } : {}),
       items: result.items.map(item => ({ ...item, recordTemplates: peerlistRecordTemplates(item, new URL(appUrl).origin) })),
     } : result)
   } else if (!result.ok) {

@@ -54,7 +54,24 @@ export function validatePeerlistQueue(value) {
     seen.add(item.url)
     return { type: item.type, title: item.title, username: item.username, url: item.url, actions: [...item.actions] }
   })
-  return { version: 1, platform: 'peerlist', tier: 'gold', status: value.status, viewer: { points, tier, cli: viewer.cli, slack: viewer.slack }, items, ...(makers ? { makers } : {}) }
+  let counts
+  if (Object.hasOwn(value, 'counts')) {
+    const c = value.counts
+    if (!c || !['all', 'project', 'post'].every(key => Number.isSafeInteger(c[key]) && c[key] >= 0) ||
+      c.all !== c.project + c.post || c.all < items.length ||
+      c.project < items.filter(item => item.type === 'project').length ||
+      c.post < items.filter(item => item.type === 'post').length ||
+      (value.status === 'membership_required' && c.all)) invalid()
+    counts = { all: c.all, project: c.project, post: c.post }
+  }
+  let nextCursor
+  if (Object.hasOwn(value, 'nextCursor')) {
+    if (value.nextCursor !== null && (typeof value.nextCursor !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,1600}$/.test(value.nextCursor) || !items.length || value.status === 'membership_required')) invalid()
+    nextCursor = value.nextCursor
+  }
+  return { version: 1, platform: 'peerlist', tier: 'gold', status: value.status, viewer: { points, tier, cli: viewer.cli, slack: viewer.slack }, items,
+    ...(makers ? { makers } : {}), ...(counts ? { counts } : {}), ...(nextCursor !== undefined ? { nextCursor } : {}) }
 }
 
 export async function readPeerlistSupport({ appUrl = production, sessionAppUrl, headers, request = fetch }) {
@@ -70,19 +87,47 @@ export async function readPeerlistSupport({ appUrl = production, sessionAppUrl, 
     return failure('authorization_required', 'Connect the CLI to the Indiecorns app with indiecorns login. This queue requires an app CLI session.')
   }
   try {
-    const url = new URL('/api/community/peerlist', origin)
-    url.searchParams.set('tier', 'gold')
-    const response = await request(url, { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(30_000) })
-    if (!response.ok) {
-      await response.body?.cancel()
-      return response.status === 401 || response.status === 403
-        ? failure('authorization_required', 'Your app CLI authorization needs attention. Run indiecorns login to reconnect.', response.status)
-        : failure('queue_unavailable', 'Gold Peerlist targets are temporarily unavailable. Try again later.', response.status)
+    const items = new Map(), cursors = new Set()
+    let queue, bytes = 0
+    const signal = AbortSignal.timeout(60_000)
+    for (let page = 0; page < 100; page++) {
+      const url = new URL('/api/community/peerlist', origin)
+      url.searchParams.set('tier', 'gold')
+      if (queue?.nextCursor) url.searchParams.set('cursor', queue.nextCursor)
+      const response = await request(url, { method: 'GET', headers, redirect: 'error', signal })
+      if (!response.ok) {
+        await response.body?.cancel()
+        return response.status === 401 || response.status === 403
+          ? failure('authorization_required', 'Your app CLI authorization needs attention. Run indiecorns login to reconnect.', response.status)
+          : failure('queue_unavailable', 'Gold Peerlist targets are temporarily unavailable. Try again later.', response.status)
+      }
+      let current
+      try {
+        const body = await boundedText(response, 524288)
+        bytes += Buffer.byteLength(body)
+        if (bytes > 8 * 1024 * 1024) return failure('queue_capacity', 'The Gold Peerlist queue exceeded the CLI read limit. Use the app to browse it.')
+        current = validatePeerlistQueue(JSON.parse(body))
+        if (queue && (current.status === 'membership_required' ||
+          JSON.stringify(current.viewer) !== JSON.stringify(queue.viewer) ||
+          JSON.stringify(current.makers) !== JSON.stringify(queue.makers) ||
+          JSON.stringify(current.counts) !== JSON.stringify(queue.counts))) invalid()
+        const priorSize = items.size
+        for (const item of current.items) {
+          const prior = items.get(item.url)
+          if (prior && JSON.stringify(prior) !== JSON.stringify(item)) invalid()
+          items.set(item.url, item)
+        }
+        if (items.size > 20000) return failure('queue_capacity', 'The Gold Peerlist queue exceeded the CLI read limit. Use the app to browse it.')
+        if (current.counts && current.counts.all < items.size) invalid()
+        if (current.nextCursor && (cursors.has(current.nextCursor) || items.size === priorSize)) invalid()
+      } catch {
+        return failure('invalid_response', 'The app did not return a valid Gold Peerlist queue. No targets were returned.')
+      }
+      queue = { ...current, status: queue?.status === 'partial' ? 'partial' : current.status }
+      if (!current.nextCursor) return { ok: true, readOnly: true, ...queue, items: [...items.values()] }
+      cursors.add(current.nextCursor)
     }
-    let queue
-    try { queue = validatePeerlistQueue(JSON.parse(await boundedText(response, 524288))) }
-    catch { return failure('invalid_response', 'The app did not return a valid Gold Peerlist queue. No targets were returned.') }
-    return { ok: true, readOnly: true, ...queue }
+    return failure('queue_capacity', 'The Gold Peerlist queue exceeded the CLI read limit. Use the app to browse it.')
   } catch {
     return failure('queue_unavailable', 'Gold Peerlist targets are temporarily unavailable. Try again later.')
   }
