@@ -10,6 +10,25 @@ OpenClaw, or another coding agent.
 
 ## Preferred CLI Entry Points
 
+For Gold members’ Peerlist distribution, begin with the focused queue:
+
+```bash
+npx indiecorns support peerlist --agent
+```
+
+This reads verified Gold members’ known posts and projects. Inspect `ok`,
+`status` and `items` before continuing. `membership_required` needs the member’s
+Slack connection, while `partial` means the listed targets have incomplete
+source coverage. An error yields no targets. Keep the requested Gold scope if
+membership or the service is unavailable.
+
+Each item offers optional choices. Review it before deciding whether to react,
+comment, or rate it. `recordTemplates` describe how to record actions actually
+completed in the member’s permitted signed-in browser. Rating entries require a
+reviewer-chosen score from 1 to 5 and include no recording command. Record that
+action only with an explicit `--rating` value. These templates do not authorize actions or award
+membership points. The command itself performs only the queue read.
+
 For continuous discovery and automated community support, use the worker path:
 
 ```bash

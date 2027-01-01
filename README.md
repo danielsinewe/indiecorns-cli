@@ -81,6 +81,40 @@ npx indiecorns profiles --platform peerlist --json
 npx indiecorns follow-members all --agent
 ```
 
+## Gold member distribution
+
+Start with the Gold members’ Peerlist queue:
+
+```bash
+npx indiecorns support peerlist
+npx indiecorns support peerlist --tier gold --json
+npx indiecorns support peerlist --agent
+```
+
+This command reads the Indiecorns app’s current queue. Gold means current verified
+Slack community membership. The initial membership points are 50 for completed
+CLI authorization and 100 for verified Slack membership. Bronze covers 0–49,
+Silver 50–99, and Gold 100 or more. These points are separate from rewards.
+
+The queue includes verified members’ known Peerlist projects and attributed
+posts. It excludes your own work and actions already recorded for your account.
+If a source is incomplete, the output reports partial coverage. It does not
+claim to contain every Peerlist post. A successful empty queue applies only to
+the available sources.
+
+Read each project and choose whether to react, comment, or rate it. The command
+prints links and available choices. JSON and agent output include recording
+templates for actions you complete in your own Peerlist session. Rating entries
+require your own score from 1 to 5 and include no preselected recording command.
+Use the existing `record peerlist --type rate` command with an explicit
+`--rating` value after completing that choice. Recording stores your account’s
+attestation and awards no membership points. The command never opens a browser
+or submits an action.
+
+The queue requires an existing app CLI session. Unsupported authorization,
+expired sessions, provider failures and malformed responses return an error
+without targets. `--app-url` must match the app origin saved by your login.
+
 ## Onboarding Actions
 
 The CLI can open or record the current Indiecorns onboarding actions:

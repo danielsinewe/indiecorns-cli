@@ -17,6 +17,7 @@ From this repo:
 
 ```bash
 node plugins/indiecorns/scripts/indiecorns-agent.mjs
+node plugins/indiecorns/scripts/indiecorns-agent.mjs support peerlist --agent
 node plugins/indiecorns/scripts/indiecorns-agent.mjs tasks --agent
 node plugins/indiecorns/scripts/indiecorns-agent.mjs follow-members all --agent
 node plugins/indiecorns/scripts/indiecorns-agent.mjs login --no-open
