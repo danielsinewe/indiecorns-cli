@@ -231,6 +231,29 @@ test('continuation stops at the page budget with an explicit capacity error', as
   assert.equal(calls, 100); assert.equal(result.error, 'queue_capacity'); assert.equal('items' in result, false)
 })
 
+test('terminal pages must account for every advertised distinct item and item type', async () => {
+  for (const scenario of [
+    { counts: { all: 2, project: 2, post: 0 }, later: [indexedItem(0)] },
+    { counts: { all: 2, project: 2, post: 0 }, later: [] },
+    { counts: { all: 2, project: 1, post: 1 }, later: [indexedItem(1)] },
+  ]) {
+    const pages = [
+      { ...queue(), counts: scenario.counts, items: [indexedItem(0)], nextCursor: 'page_2' },
+      { ...queue(), counts: scenario.counts, items: scenario.later, nextCursor: null },
+    ]
+    let calls = 0
+    const result = await readPeerlistSupport({ headers, request: async () => Response.json(pages[calls++]) })
+    assert.equal(calls, 2)
+    assert.equal(result.ok, false)
+    assert.equal(result.error, 'invalid_response')
+    assert.equal('items' in result, false)
+  }
+  const missing = await readPeerlistSupport({ headers, request: async () => Response.json({ ...queue(), counts: { all: 2, project: 2, post: 0 }, nextCursor: null }) })
+  assert.equal(missing.error, 'invalid_response')
+  assert.equal('items' in missing, false)
+  assert.equal((await readPeerlistSupport({ headers, request: async () => Response.json(queue()) })).ok, true)
+})
+
 test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and failure output scoped', async t => {
   const home = await mkdtemp(join(tmpdir(), 'indiecorns-gold-cli-'))
   let data = queue(), status = 200

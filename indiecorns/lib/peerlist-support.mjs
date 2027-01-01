@@ -120,6 +120,11 @@ export async function readPeerlistSupport({ appUrl = production, sessionAppUrl, 
         if (items.size > 20000) return failure('queue_capacity', 'The Gold Peerlist queue exceeded the CLI read limit. Use the app to browse it.')
         if (current.counts && current.counts.all < items.size) invalid()
         if (current.nextCursor && (cursors.has(current.nextCursor) || items.size === priorSize)) invalid()
+        if (!current.nextCursor && current.counts) {
+          const totals = { all: items.size, project: 0, post: 0 }
+          for (const item of items.values()) totals[item.type]++
+          if (['all', 'project', 'post'].some(key => totals[key] !== current.counts[key])) invalid()
+        }
       } catch {
         return failure('invalid_response', 'The app did not return a valid Gold Peerlist queue. No targets were returned.')
       }
