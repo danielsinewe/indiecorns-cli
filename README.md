@@ -103,8 +103,10 @@ removes repeated links. Each read is limited to 100 pages, 20,000 distinct items
 8 MiB of responses and 60 seconds. A failed page returns an error so an incomplete
 read cannot appear complete.
 
-If a source is incomplete, the output reports partial coverage. A successful
-empty queue applies to the sources currently available. When the app provides
+When available, `coverage` reports how many Gold members have mapped Peerlist
+profiles. Incomplete profile mapping appears separately from partial source
+coverage. If a source is incomplete, the output reports partial coverage. A
+successful empty queue applies to the sources currently available. When the app provides
 `makers`, the CLI also shows verified Gold makers’ project profiles and posts
 tabs. These pages are available for browsing in your permitted browser. Confirm
 the author of each direct link and skip actions already recorded. Older app

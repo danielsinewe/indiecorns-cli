@@ -4983,6 +4983,8 @@ const runPeerlistSupport = async (flags, args = []) => {
     if (result.status === "membership_required") {
       console.log("Join the Slack community and verify your membership at https://app.indiecorns.com/join.")
     } else {
+      if (result.coverage && result.coverage.mappedMembers < result.coverage.members)
+        console.log(`Peerlist profiles found for ${result.coverage.mappedMembers} of ${result.coverage.members} Gold members.`)
       if (result.status === "partial") console.log("Source coverage is partial. This queue includes the targets currently verified.")
       if (!result.items.length) console.log("No eligible Peerlist posts or projects in the available sources.")
       for (const item of result.items) {

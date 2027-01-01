@@ -64,6 +64,14 @@ export function validatePeerlistQueue(value) {
       (value.status === 'membership_required' && c.all)) invalid()
     counts = { all: c.all, project: c.project, post: c.post }
   }
+  let coverage
+  if (Object.hasOwn(value, 'coverage')) {
+    const c = value.coverage
+    if (!c || typeof c !== 'object' || Array.isArray(c) ||
+      !['members', 'mappedMembers'].every(key => Number.isSafeInteger(c[key]) && c[key] >= 0) ||
+      c.mappedMembers > c.members) invalid()
+    coverage = { members: c.members, mappedMembers: c.mappedMembers }
+  }
   let nextCursor
   if (Object.hasOwn(value, 'nextCursor')) {
     if (value.nextCursor !== null && (typeof value.nextCursor !== 'string' ||
@@ -71,7 +79,7 @@ export function validatePeerlistQueue(value) {
     nextCursor = value.nextCursor
   }
   return { version: 1, platform: 'peerlist', tier: 'gold', status: value.status, viewer: { points, tier, cli: viewer.cli, slack: viewer.slack }, items,
-    ...(makers ? { makers } : {}), ...(counts ? { counts } : {}), ...(nextCursor !== undefined ? { nextCursor } : {}) }
+    ...(makers ? { makers } : {}), ...(counts ? { counts } : {}), ...(coverage ? { coverage } : {}), ...(nextCursor !== undefined ? { nextCursor } : {}) }
 }
 
 export async function readPeerlistSupport({ appUrl = production, sessionAppUrl, headers, request = fetch }) {
@@ -110,7 +118,8 @@ export async function readPeerlistSupport({ appUrl = production, sessionAppUrl, 
         if (queue && (current.status === 'membership_required' ||
           JSON.stringify(current.viewer) !== JSON.stringify(queue.viewer) ||
           JSON.stringify(current.makers) !== JSON.stringify(queue.makers) ||
-          JSON.stringify(current.counts) !== JSON.stringify(queue.counts))) invalid()
+          JSON.stringify(current.counts) !== JSON.stringify(queue.counts) ||
+          JSON.stringify(current.coverage) !== JSON.stringify(queue.coverage))) invalid()
         const priorSize = items.size
         for (const item of current.items) {
           const prior = items.get(item.url)

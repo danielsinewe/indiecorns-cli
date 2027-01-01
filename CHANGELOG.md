@@ -1,5 +1,7 @@
 # Unreleased
 
+- Show aggregate Peerlist profile coverage in terminal, JSON and agent output, separately from incomplete source histories.
+
 - Show verified Gold makers’ projects and posts pages alongside known queue items, including when no individual targets are available.
 
 - Add `indiecorns support peerlist` for a read-only queue of verified Gold members’ Peerlist posts and projects, with compact terminal output and `--json` / `--agent` results.

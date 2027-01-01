@@ -155,6 +155,47 @@ test('HTTP, oversized, malformed and transport failures yield zero targets', asy
   }
 })
 
+test('optional profile coverage keeps only public safe counts independently of source status', () => {
+  assert.equal(Object.hasOwn(validatePeerlistQueue(queue()), 'coverage'), false)
+  for (const coverage of [{ members: 0, mappedMembers: 0 }, { members: 8, mappedMembers: 4 }, { members: 8, mappedMembers: 8 }]) {
+    for (const status of ['ready', 'partial']) {
+      const result = validatePeerlistQueue({ ...queue(), items: [], status, coverage: { ...coverage, private: 'PRIVATE' } })
+      assert.deepEqual(result.coverage, coverage)
+      assert.equal(result.status, status)
+    }
+  }
+  for (const coverage of [undefined, null, [], {}, { members: 8 }, { members: 8, mappedMembers: -1 },
+    { members: -1, mappedMembers: 0 }, { members: 8.5, mappedMembers: 4 }, { members: 8, mappedMembers: 4.5 },
+    { members: 4, mappedMembers: 8 }, { members: Number.MAX_SAFE_INTEGER + 1, mappedMembers: 0 },
+    { members: 8, mappedMembers: '4' }]) {
+    assert.throws(() => validatePeerlistQueue({ ...queue(), coverage }))
+  }
+})
+
+test('coverage is stable across continuation pages after private fields are stripped', async () => {
+  const counts = { all: 2, project: 2, post: 0 }
+  const first = { ...queue(), items: [indexedItem(0)], counts, nextCursor: 'page_2' }
+  const last = { ...queue(), items: [indexedItem(1)], counts, nextCursor: null }
+  for (const [left, right, ok] of [
+    [{ members: 8, mappedMembers: 4, private: 'FIRST' }, { members: 8, mappedMembers: 4, private: 'SECOND' }, true],
+    [{ members: 8, mappedMembers: 4 }, { members: 8, mappedMembers: 5 }, false],
+    [{ members: 8, mappedMembers: 4 }, undefined, false],
+    [undefined, { members: 8, mappedMembers: 4 }, false],
+    [{ members: 8, mappedMembers: 4 }, null, false],
+  ]) {
+    let calls = 0
+    const result = await readPeerlistSupport({ headers, request: async () => {
+      const page = ++calls === 1 ? { ...first } : { ...last }
+      const coverage = calls === 1 ? left : right
+      if (coverage !== undefined) page.coverage = coverage
+      return Response.json(page)
+    } })
+    assert.equal(result.ok, ok)
+    if (ok) assert.deepEqual(result.coverage, { members: 8, mappedMembers: 4 })
+    else { assert.equal(result.error, 'invalid_response'); assert.equal('items' in result, false) }
+  }
+})
+
 test('continuation metadata is validated and private fields are stripped', () => {
   const data = { ...queue(), counts: { all: 2, project: 1, post: 1, private: 'PRIVATE' }, nextCursor: 'opaque_cursor' }
   assert.deepEqual(validatePeerlistQueue(data).counts, { all: 2, project: 1, post: 1 })
@@ -302,6 +343,20 @@ test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and fai
   assert.equal(makerPlain.code, 0)
   assert.match(makerPlain.stdout, /Projects https:\/\/peerlist.io\/maker · Posts https:\/\/peerlist.io\/maker\/posts/)
   assert.match(makerPlain.stdout, /skip actions already recorded/)
+  data = { ...queue(), items: [], coverage: { members: 8, mappedMembers: 4, private: 'PRIVATE' } }
+  for (const format of ['--json', '--agent']) {
+    const output = await runCli(home, [...args, format])
+    assert.equal(output.code, 0, output.stderr)
+    assert.deepEqual(JSON.parse(output.stdout).coverage, { members: 8, mappedMembers: 4 })
+    assert.doesNotMatch(output.stdout, /PRIVATE/)
+  }
+  const mapping = await runCli(home, args)
+  assert.match(mapping.stdout, /Peerlist profiles found for 4 of 8 Gold members\./)
+  assert.doesNotMatch(mapping.stdout, /Source coverage is partial/)
+  data = { ...data, status: 'partial', coverage: { members: 8, mappedMembers: 8 } }
+  const sources = await runCli(home, args)
+  assert.match(sources.stdout, /Source coverage is partial/)
+  assert.doesNotMatch(sources.stdout, /Peerlist profiles found/)
   const largeItems = Array.from({ length: 201 }, (_, index) => indexedItem(index))
   const largeCounts = { all: 201, project: 201, post: 0 }
   data = [
@@ -330,6 +385,9 @@ test('real CLI reads only the Gold endpoint and keeps plain, JSON, agent and fai
   assert.equal(requests.length, before)
   assert.doesNotMatch(bearer.stdout, /PRIVATE_TOKEN_FIXTURE/)
   data = { ...queue(), status: 'membership_required', viewer: { points: 50, tier: 'silver', cli: true, slack: false }, items: [] }
+  data.coverage = { members: 8, mappedMembers: 4 }
+  const ineligible = await runCli(home, args)
+  assert.doesNotMatch(ineligible.stdout, /Peerlist profiles found/)
   const blocked = await runCli(home, [...args, '--agent'])
   assert.equal(blocked.code, 1)
   assert.equal(JSON.parse(blocked.stdout).status, 'membership_required')
